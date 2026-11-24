@@ -1,0 +1,56 @@
+# Local development infrastructure for Knowra.
+# Usage: cp .env.example .env && docker compose up -d
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: knowra-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_ADMIN_USER}          # owner/superuser: used ONLY by Flyway migrations
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD}
+      APP_DB_USER: ${APP_DB_USER}              # limited role the API connects as (RLS applies to it)
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    ports:
+      - "${DB_PORT:-5434}:5432"   # host 5434: avoids clashing with a locally installed Postgres on 5432
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_ADMIN_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: knowra-redis
+    ports:
+      - "6379:6379"
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: knowra-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # management UI -> http://localhost:15672
+
+  minio:
+    # minio/minio is no longer published on Docker Hub; Chainguard maintains a free build.
+    image: cgr.dev/chainguard/minio:latest
+    container_name: knowra-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "9000:9000"     # S3 API
+      - "9001:9001"     # console -> http://localhost:9001
+    volumes:
+      - minio-data:/data
+
+volumes:
+  postgres-data:
+  minio-data:
